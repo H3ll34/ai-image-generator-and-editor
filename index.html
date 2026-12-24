@@ -1,0 +1,1995 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Image Generator and Editor</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'ui-sans-serif', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              50: '#eef2ff',
+              100: '#e0e7ff',
+              200: '#c7d2fe',
+              300: '#a5b4fc',
+              400: '#818cf8',
+              500: '#6366f1',
+              600: '#4f46e5',
+              700: '#4338ca',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+    html, body {
+      font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
+    }
+
+    /* Smooth custom scrollbars */
+    .custom-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background-color: rgba(148, 163, 184, 0.35);
+      border-radius: 9999px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb:hover {
+      background-color: rgba(148, 163, 184, 0.55);
+    }
+
+    /* Shimmer loading animation for generating images */
+    @keyframes shimmer {
+      0% { background-position: -200% 0; }
+      100% { background-position: 200% 0; }
+    }
+    .shimmer-box {
+      background: linear-gradient(90deg, rgba(226,232,240,0.6) 25%, rgba(241,245,249,0.95) 50%, rgba(226,232,240,0.6) 75%);
+      background-size: 200% 100%;
+      animation: shimmer 1.6s infinite linear;
+    }
+    .dark .shimmer-box {
+      background: linear-gradient(90deg, rgba(39,39,42,0.85) 25%, rgba(63,63,70,0.9) 50%, rgba(39,39,42,0.85) 75%);
+      background-size: 200% 100%;
+      animation: shimmer 1.6s infinite linear;
+    }
+
+    @keyframes fadeSlideUp {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .msg-enter {
+      animation: fadeSlideUp 0.25s ease-out forwards;
+    }
+
+    /* Drag overlay */
+    .drop-active {
+      outline: 2px dashed #6366f1;
+      outline-offset: -4px;
+      background-color: rgba(99, 102, 241, 0.06);
+    }
+  </style>
+</head>
+<body class="h-full bg-slate-50 text-slate-900 dark:bg-zinc-950 dark:text-zinc-100 antialiased overflow-hidden selection:bg-brand-200 selection:text-brand-700">
+
+  <div id="app" class="flex h-full w-full relative overflow-hidden">
+
+    <!-- Mobile Sidebar Backdrop -->
+    <div id="sidebarBackdrop" class="fixed inset-0 bg-slate-900/40 dark:bg-black/60 backdrop-blur-xs z-30 hidden lg:hidden transition-opacity"></div>
+
+    <!-- Collapsible Sidebar -->
+    <aside id="sidebar" class="fixed lg:static inset-y-0 left-0 z-40 w-72 shrink-0 flex flex-col bg-white dark:bg-zinc-900 border-r border-slate-200/80 dark:border-zinc-800/80 transform -translate-x-full lg:translate-x-0 transition-transform duration-200 ease-out">
+      <!-- Sidebar Top -->
+      <div class="p-4 flex items-center justify-between border-b border-slate-100 dark:border-zinc-800/80">
+        <button id="newChatBtn" class="flex-1 flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 active:scale-[0.99] text-white text-sm font-medium shadow-sm transition cursor-pointer">
+          <i data-lucide="plus" class="w-4 h-4"></i>
+          <span>New Session</span>
+        </button>
+        <button id="closeSidebarBtn" class="ml-2 p-2 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 dark:text-zinc-400 dark:hover:text-zinc-100 dark:hover:bg-zinc-800 lg:hidden cursor-pointer" aria-label="Close sidebar">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <!-- Sessions List -->
+      <div class="flex-1 overflow-y-auto custom-scroll p-3 space-y-1">
+        <div class="px-2 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-zinc-500">
+          Sessions
+        </div>
+        <div id="sessionList" class="space-y-1"></div>
+      </div>
+
+      <!-- Sidebar Footer: Model & API info -->
+      <div class="p-3.5 border-t border-slate-100 dark:border-zinc-800/80 space-y-2.5">
+        <div class="space-y-1">
+          <label for="sidebarModelSelect" class="text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-zinc-500 px-1">Active Model</label>
+          <div class="relative">
+            <select id="sidebarModelSelect" aria-label="Select AI Model" class="w-full pl-2.5 pr-7 py-2 rounded-xl text-xs font-medium bg-slate-50 dark:bg-zinc-800/60 border border-slate-200/80 dark:border-zinc-700/60 text-slate-700 dark:text-zinc-200 focus:outline-none focus:border-brand-400 appearance-none cursor-pointer truncate"></select>
+            <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+          </div>
+        </div>
+        <button id="sidebarApiKeyBtn" class="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium border border-slate-200 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-800 transition cursor-pointer">
+          <span class="flex items-center gap-2">
+            <i data-lucide="key-round" class="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400"></i>
+            <span id="sidebarApiStatusText">Configure API Keys</span>
+          </span>
+          <span id="sidebarApiDot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Chat Column -->
+    <div id="dropZone" class="flex-1 flex flex-col min-w-0 h-full relative">
+
+      <!-- Drag-and-Drop Overlay -->
+      <div id="dragOverlay" class="pointer-events-none hidden fixed inset-0 z-50 flex items-center justify-center bg-brand-600/10 backdrop-blur-[2px]">
+        <div class="px-8 py-6 rounded-2xl bg-white dark:bg-zinc-900 border-2 border-dashed border-brand-500 shadow-2xl flex flex-col items-center gap-3">
+          <div class="w-12 h-12 rounded-full bg-brand-50 dark:bg-brand-500/20 flex items-center justify-center text-brand-600 dark:text-brand-400">
+            <i data-lucide="upload" class="w-6 h-6"></i>
+          </div>
+          <p class="text-sm font-semibold text-slate-900 dark:text-zinc-100">Drop image(s) to attach for editing</p>
+          <p class="text-xs text-slate-500 dark:text-zinc-400">Up to 3 images (PNG, JPEG, WEBP, HEIC, HEIF)</p>
+        </div>
+      </div>
+
+      <!-- Header -->
+      <header class="h-14 shrink-0 px-3 sm:px-5 flex items-center justify-between gap-2 bg-white/85 dark:bg-zinc-900/85 backdrop-blur-md border-b border-slate-200/80 dark:border-zinc-800/80 z-20">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <button id="toggleSidebarBtn" class="p-2 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-zinc-400 dark:hover:text-zinc-100 dark:hover:bg-zinc-800 transition cursor-pointer" aria-label="Toggle sidebar">
+            <i data-lucide="panel-left" class="w-5 h-5"></i>
+          </button>
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-brand-500 to-purple-600 flex items-center justify-center text-white shadow-sm shrink-0">
+              <i data-lucide="sparkles" class="w-4 h-4"></i>
+            </div>
+            <div class="min-w-0">
+              <h1 class="text-sm font-semibold text-slate-900 dark:text-zinc-100 truncate leading-tight">AI Image Generator and Editor</h1>
+              <p id="headerSubtitle" class="text-[11px] text-slate-500 dark:text-zinc-400 hidden sm:block truncate leading-tight">Powered by gemini-2.5-flash-image</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div class="relative hidden md:flex items-center">
+            <select id="headerModelSelect" aria-label="Switch AI Model" class="pl-2.5 pr-7 py-1.5 rounded-lg text-xs font-medium bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-200 focus:outline-none focus:border-brand-400 appearance-none cursor-pointer max-w-[210px] truncate"></select>
+            <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 absolute right-2 pointer-events-none"></i>
+          </div>
+          <button id="headerApiKeyBtn" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 hover:bg-slate-50 dark:hover:bg-zinc-700/80 transition cursor-pointer">
+            <span id="headerApiDot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+            <span id="headerApiText" class="hidden sm:inline">Add API Key</span>
+            <span class="sm:hidden">Key</span>
+          </button>
+          <button id="headerNewChatBtn" class="p-2 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-zinc-400 dark:hover:text-zinc-100 dark:hover:bg-zinc-800 transition cursor-pointer" title="New session" aria-label="New session">
+            <i data-lucide="square-pen" class="w-4 h-4"></i>
+          </button>
+          <button id="themeToggleBtn" class="p-2 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-zinc-400 dark:hover:text-zinc-100 dark:hover:bg-zinc-800 transition cursor-pointer" title="Toggle theme" aria-label="Toggle theme">
+            <i data-lucide="moon" class="w-4 h-4 dark:hidden"></i>
+            <i data-lucide="sun" class="w-4 h-4 hidden dark:block"></i>
+          </button>
+        </div>
+      </header>
+
+      <!-- Scrollable Conversation Area -->
+      <main id="chatContainer" class="flex-1 overflow-y-auto custom-scroll px-3 sm:px-6 py-5">
+        <div id="chatInner" class="max-w-3xl mx-auto w-full space-y-6 pb-4">
+          <!-- Rendered dynamically -->
+        </div>
+      </main>
+
+      <!-- Bottom Sticky Composer -->
+      <footer class="shrink-0 px-3 sm:px-6 pb-3 sm:pb-5 pt-2 bg-gradient-to-t from-slate-50 via-slate-50/95 to-transparent dark:from-zinc-950 dark:via-zinc-950/95">
+        <div class="max-w-3xl mx-auto w-full">
+
+          <div id="composerBox" class="rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700/80 shadow-lg shadow-slate-200/40 dark:shadow-black/30 focus-within:border-brand-400 dark:focus-within:border-brand-500/80 transition-all">
+
+            <!-- Attached Images Preview Strip -->
+            <div id="attachmentPreviewBar" class="hidden px-3 pt-3 pb-1 flex flex-wrap gap-2 items-center border-b border-slate-100 dark:border-zinc-800"></div>
+
+            <!-- Prompt Input -->
+            <div class="px-3.5 pt-3 pb-2">
+              <textarea
+                id="promptInput"
+                rows="1"
+                placeholder="Describe an image to generate, or attach image(s) to edit..."
+                class="w-full resize-none bg-transparent text-sm text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none max-h-40 leading-relaxed"
+              ></textarea>
+            </div>
+
+            <!-- Composer Toolbar -->
+            <div class="px-2.5 pb-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <!-- Hidden File Input -->
+                <input id="fileInput" type="file" accept="image/png,image/jpeg,image/webp,image/heic,image/heif" multiple class="hidden" />
+
+                <!-- Attach Button -->
+                <button id="attachBtn" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 transition cursor-pointer" title="Attach up to 3 images to edit">
+                  <i data-lucide="image-plus" class="w-4 h-4 text-brand-600 dark:text-brand-400"></i>
+                  <span>Attach</span>
+                  <span id="attachCountBadge" class="hidden text-[10px] font-semibold px-1.5 py-0.2 rounded-full bg-brand-100 text-brand-700 dark:bg-brand-500/30 dark:text-brand-300">0/3</span>
+                </button>
+
+                <!-- Aspect Ratio Select -->
+                <div class="relative inline-flex items-center">
+                  <i data-lucide="ratio" class="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 absolute left-2.5 pointer-events-none"></i>
+                  <select id="aspectRatioSelect" aria-label="Aspect Ratio" class="pl-7 pr-6 py-1.5 rounded-xl text-xs font-medium bg-slate-50 dark:bg-zinc-800/80 border border-slate-200/80 dark:border-zinc-700/80 text-slate-700 dark:text-zinc-200 focus:outline-none focus:border-brand-400 appearance-none cursor-pointer">
+                    <option value="auto">Auto ratio</option>
+                    <option value="1:1">1:1 Square</option>
+                    <option value="16:9">16:9 Wide</option>
+                    <option value="9:16">9:16 Portrait</option>
+                    <option value="4:3">4:3 Classic</option>
+                    <option value="3:4">3:4 Tall</option>
+                    <option value="3:2">3:2 Photo</option>
+                    <option value="2:3">2:3 Vertical</option>
+                    <option value="4:5">4:5 Social</option>
+                    <option value="5:4">5:4 Print</option>
+                    <option value="21:9">21:9 Cinema</option>
+                  </select>
+                  <i data-lucide="chevron-down" class="w-3 h-3 text-slate-400 dark:text-zinc-500 absolute right-2 pointer-events-none"></i>
+                </div>
+
+                <!-- Resolution Select (for newer Gemini models) -->
+                <div id="resolutionWrap" class="hidden relative inline-flex items-center">
+                  <i data-lucide="scaling" class="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 absolute left-2.5 pointer-events-none"></i>
+                  <select id="resolutionSelect" aria-label="Output Resolution" class="pl-7 pr-6 py-1.5 rounded-xl text-xs font-medium bg-slate-50 dark:bg-zinc-800/80 border border-slate-200/80 dark:border-zinc-700/80 text-slate-700 dark:text-zinc-200 focus:outline-none focus:border-brand-400 appearance-none cursor-pointer">
+                    <option value="1K">1K</option>
+                    <option value="2K">2K</option>
+                    <option value="4K">4K</option>
+                  </select>
+                  <i data-lucide="chevron-down" class="w-3 h-3 text-slate-400 dark:text-zinc-500 absolute right-2 pointer-events-none"></i>
+                </div>
+
+                <!-- Response Modality Toggle -->
+                <button id="modalityToggleBtn" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium bg-slate-50 dark:bg-zinc-800/80 border border-slate-200/80 dark:border-zinc-700/80 text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 transition cursor-pointer" title="Toggle between Image + Text commentary or Image only">
+                  <i data-lucide="message-square-text" class="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400"></i>
+                  <span id="modalityLabel">Image + Text</span>
+                </button>
+              </div>
+
+              <div class="flex items-center gap-1.5 ml-auto">
+                <button id="stopBtn" type="button" class="hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-sm transition cursor-pointer">
+                  <i data-lucide="square" class="w-3 h-3 fill-current"></i>
+                  <span>Stop</span>
+                </button>
+                <button id="sendBtn" type="button" class="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-brand-600 hover:bg-brand-700 disabled:bg-slate-200 dark:disabled:bg-zinc-800 disabled:text-slate-400 dark:disabled:text-zinc-600 text-white shadow-sm transition cursor-pointer" title="Send (Enter)" aria-label="Send prompt">
+                  <i data-lucide="arrow-up" class="w-4 h-4"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <p id="composerFootnote" class="mt-2 text-[11px] text-center text-slate-400 dark:text-zinc-500">
+            For editing, attached images and your prompt are sent together to <code class="px-1 py-0.5 rounded bg-slate-200/60 dark:bg-zinc-800 text-[10px]">gemini-2.5-flash-image</code>. Downloads preserve the original full-resolution file.
+          </p>
+        </div>
+      </footer>
+    </div>
+  </div>
+
+  <!-- API Keys Modal (Gemini + Cloudflare Workers AI Free Tier) -->
+  <div id="apiKeyModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-900/50 dark:bg-black/70 backdrop-blur-xs">
+    <div class="w-full max-w-md rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 shadow-2xl overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-100 dark:border-zinc-800 flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-brand-50 dark:bg-brand-500/20 flex items-center justify-center text-brand-600 dark:text-brand-400">
+            <i data-lucide="key-round" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h2 class="text-sm font-semibold text-slate-900 dark:text-zinc-100">API Provider Settings</h2>
+            <p class="text-[11px] text-slate-500 dark:text-zinc-400">Connect Gemini API or free Cloudflare Workers AI</p>
+          </div>
+        </div>
+        <button id="closeApiKeyModal" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer" aria-label="Close modal">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- Provider Tabs -->
+      <div class="px-5 pt-3.5 flex gap-2 border-b border-slate-100 dark:border-zinc-800">
+        <button id="tabGeminiBtn" type="button" class="pb-2.5 px-1 text-xs font-semibold border-b-2 border-brand-600 text-brand-600 dark:text-brand-400 transition cursor-pointer">
+          Gemini API
+        </button>
+        <button id="tabCloudflareBtn" type="button" class="pb-2.5 px-1 text-xs font-semibold border-b-2 border-transparent text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200 transition cursor-pointer">
+          Cloudflare Workers AI <span class="ml-1 text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">Free Tier</span>
+        </button>
+      </div>
+
+      <form id="apiKeyForm" class="p-5 space-y-4">
+        <!-- Gemini Tab Panel -->
+        <div id="panelGemini" class="space-y-3">
+          <div class="space-y-1.5">
+            <label for="apiKeyInput" class="block text-xs font-medium text-slate-700 dark:text-zinc-300">Gemini API Key</label>
+            <div class="relative">
+              <input id="apiKeyInput" type="password" placeholder="AIza..." autocomplete="off" class="w-full pr-10 pl-3.5 py-2.5 rounded-xl text-sm bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 focus:outline-none focus:border-brand-500 text-slate-900 dark:text-zinc-100" />
+              <button id="toggleKeyVisibility" type="button" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 cursor-pointer" aria-label="Toggle visibility">
+                <i data-lucide="eye" class="w-4 h-4"></i>
+              </button>
+            </div>
+            <p class="text-[11px] text-slate-500 dark:text-zinc-400">
+              Supports Nano Banana 3, 2.1, 2 Lite, 2, Pro, and 2.5 Flash Image. Get a key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" class="text-brand-600 dark:text-brand-400 hover:underline font-medium">Google AI Studio</a>.
+            </p>
+          </div>
+        </div>
+
+        <!-- Cloudflare Tab Panel -->
+        <div id="panelCloudflare" class="hidden space-y-3">
+          <div class="space-y-1.5">
+            <label for="cfAccountIdInput" class="block text-xs font-medium text-slate-700 dark:text-zinc-300">Cloudflare Account ID</label>
+            <input id="cfAccountIdInput" type="text" placeholder="e.g. a1b2c3d4e5f6..." autocomplete="off" class="w-full px-3.5 py-2.5 rounded-xl text-sm bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 focus:outline-none focus:border-brand-500 text-slate-900 dark:text-zinc-100" />
+          </div>
+          <div class="space-y-1.5">
+            <label for="cfTokenInput" class="block text-xs font-medium text-slate-700 dark:text-zinc-300">Workers AI API Token</label>
+            <input id="cfTokenInput" type="password" placeholder="cfut_..." autocomplete="off" class="w-full px-3.5 py-2.5 rounded-xl text-sm bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 focus:outline-none focus:border-brand-500 text-slate-900 dark:text-zinc-100" />
+          </div>
+          <p class="text-[11px] text-slate-500 dark:text-zinc-400 leading-relaxed">
+            Includes 10,000 free Neurons/day (~230 FLUX.1 [schnell] 512×512 images/day). Get both in the <a href="https://dash.cloudflare.com/" target="_blank" rel="noopener noreferrer" class="text-brand-600 dark:text-brand-400 hover:underline font-medium">Cloudflare Dashboard</a> under Workers AI → Use REST API.
+          </p>
+        </div>
+
+        <label class="flex items-center gap-2 text-xs text-slate-600 dark:text-zinc-300 cursor-pointer select-none">
+          <input id="rememberKeyCheckbox" type="checkbox" class="rounded border-slate-300 text-brand-600 focus:ring-brand-500" />
+          <span>Remember credentials in this browser's local storage</span>
+        </label>
+
+        <div id="apiKeyError" class="hidden text-xs text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 rounded-lg px-3 py-2"></div>
+
+        <div class="flex items-center justify-between pt-1">
+          <button id="clearApiKeyBtn" type="button" class="px-3 py-2 rounded-xl text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition cursor-pointer">
+            Clear Saved
+          </button>
+          <div class="flex items-center gap-2">
+            <button id="cancelApiKeyBtn" type="button" class="px-3.5 py-2 rounded-xl text-xs font-medium text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 transition cursor-pointer">
+              Cancel
+            </button>
+            <button type="submit" class="px-4 py-2 rounded-xl text-xs font-semibold bg-brand-600 hover:bg-brand-700 text-white shadow-sm transition cursor-pointer">
+              Save
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Lightbox / Full-Resolution Inspector Modal -->
+  <div id="lightboxModal" class="fixed inset-0 z-50 hidden flex-col bg-slate-950/92 backdrop-blur-sm">
+    <div class="px-4 py-3 flex items-center justify-between gap-3 border-b border-white/10">
+      <div class="min-w-0">
+        <p id="lightboxMeta" class="text-xs font-medium text-white/90 truncate"></p>
+        <p id="lightboxSubMeta" class="text-[11px] text-white/60 truncate"></p>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="lightboxEditBtn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-medium transition cursor-pointer">
+          <i data-lucide="wand-2" class="w-3.5 h-3.5"></i>
+          <span class="hidden sm:inline">Edit Image</span>
+        </button>
+        <button id="lightboxDownloadBtn" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold transition cursor-pointer">
+          <i data-lucide="download" class="w-3.5 h-3.5"></i>
+          <span>Download Original</span>
+        </button>
+        <button id="closeLightboxBtn" class="p-2 rounded-lg text-white/70 hover:text-white hover:bg-white/10 transition cursor-pointer" aria-label="Close preview">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+    </div>
+    <div id="lightboxBackdrop" class="flex-1 flex items-center justify-center p-4 overflow-auto">
+      <img id="lightboxImg" src="" alt="Full resolution preview" class="max-w-full max-h-full object-contain rounded-lg shadow-2xl" />
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="fixed bottom-5 right-5 z-[60] flex flex-col gap-2 pointer-events-none"></div>
+
+  <script>
+    (() => {
+      // ============================================================
+      // Constants & State
+      // ============================================================
+      const MODELS = [
+        // Gemini API Models
+        {
+          id: 'gemini-2.5-flash-image',
+          label: 'Nano Banana (2.5 Flash)',
+          provider: 'gemini',
+          group: 'Gemini API',
+          supportsEdit: true,
+          maxAttachments: 3,
+          resolutions: [],
+          supportsModality: true
+        },
+        {
+          id: 'gemini-3.1-flash-lite-image',
+          label: 'Nano Banana 2 Lite (3.1 Flash Lite)',
+          provider: 'gemini',
+          group: 'Gemini API',
+          supportsEdit: true,
+          maxAttachments: 3,
+          resolutions: ['1K'],
+          supportsModality: true
+        },
+        {
+          id: 'gemini-3.1-flash-image',
+          label: 'Nano Banana 2 (3.1 Flash)',
+          provider: 'gemini',
+          group: 'Gemini API',
+          supportsEdit: true,
+          maxAttachments: 3,
+          resolutions: ['0.5K', '1K', '2K', '4K'],
+          supportsModality: true
+        },
+        {
+          id: 'gemini-nano-banana-2.1',
+          label: 'Nano Banana 2.1',
+          provider: 'gemini',
+          group: 'Gemini API',
+          supportsEdit: true,
+          maxAttachments: 3,
+          resolutions: ['1K', '2K', '4K'],
+          supportsModality: true
+        },
+        {
+          id: 'gemini-nano-banana-3',
+          label: 'Nano Banana 3 (Latest)',
+          provider: 'gemini',
+          group: 'Gemini API',
+          supportsEdit: true,
+          maxAttachments: 3,
+          resolutions: ['1K', '2K', '4K', '8K'],
+          supportsModality: true
+        },
+        {
+          id: 'gemini-3-pro-image',
+          label: 'Nano Banana Pro (3 Pro)',
+          provider: 'gemini',
+          group: 'Gemini API',
+          supportsEdit: true,
+          maxAttachments: 3,
+          resolutions: ['1K', '2K', '4K'],
+          supportsModality: true
+        },
+        // Free Third-Party: Cloudflare Workers AI
+        {
+          id: '@cf/black-forest-labs/flux-1-schnell',
+          label: 'FLUX.1 [schnell] (Free)',
+          provider: 'cloudflare',
+          group: 'Cloudflare Workers AI (Free Tier)',
+          supportsEdit: false,
+          maxAttachments: 0,
+          resolutions: [],
+          supportsModality: false
+        },
+        {
+          id: '@cf/black-forest-labs/flux-2-dev',
+          label: 'FLUX.2 [dev] (Free Tier)',
+          provider: 'cloudflare',
+          group: 'Cloudflare Workers AI (Free Tier)',
+          supportsEdit: false,
+          maxAttachments: 0,
+          resolutions: [],
+          supportsModality: false
+        },
+        {
+          id: '@cf/black-forest-labs/flux-2-klein',
+          label: 'FLUX.2 [klein] (Free Tier)',
+          provider: 'cloudflare',
+          group: 'Cloudflare Workers AI (Free Tier)',
+          supportsEdit: false,
+          maxAttachments: 0,
+          resolutions: [],
+          supportsModality: false
+        },
+        {
+          id: '@cf/leonardo/lucid-origin',
+          label: 'Leonardo Lucid Origin (Free Tier)',
+          provider: 'cloudflare',
+          group: 'Cloudflare Workers AI (Free Tier)',
+          supportsEdit: false,
+          maxAttachments: 0,
+          resolutions: [],
+          supportsModality: false
+        },
+        {
+          id: '@cf/leonardo/phoenix-1.0',
+          label: 'Leonardo Phoenix 1.0 (Free Tier)',
+          provider: 'cloudflare',
+          group: 'Cloudflare Workers AI (Free Tier)',
+          supportsEdit: false,
+          maxAttachments: 0,
+          resolutions: [],
+          supportsModality: false
+        }
+      ];
+
+      const MAX_ATTACHMENTS = 3;
+      const MAX_FILE_BYTES = 7 * 1024 * 1024; // 7 MB per inline image limit
+      const SUPPORTED_MIMES = ['image/png', 'image/jpeg', 'image/webp', 'image/heic', 'image/heif'];
+
+      const STORAGE_KEY_API = 'gemini_img_studio_api_key';
+      const STORAGE_KEY_CF_ACCOUNT = 'gemini_img_studio_cf_account';
+      const STORAGE_KEY_CF_TOKEN = 'gemini_img_studio_cf_token';
+      const STORAGE_KEY_MODEL = 'gemini_img_studio_model';
+      const STORAGE_KEY_THEME = 'gemini_img_studio_theme';
+
+      const STARTER_PROMPTS = [
+        {
+          title: 'Studio Product Shot',
+          prompt: 'A minimalist studio product photograph of a frosted amber glass skincare bottle resting on wet dark basalt stone, soft diffused side lighting, crisp reflections, shallow depth of field.',
+          icon: 'camera',
+          ratio: '4:5'
+        },
+        {
+          title: 'Isometric Cozy Café',
+          prompt: 'A charming isometric 3D diorama of a sunlit corner bakery café in autumn, warm glowing interior lights, tiny potted plants, cobblestone sidewalk, stylized matte clay render.',
+          icon: 'box',
+          ratio: '1:1'
+        },
+        {
+          title: 'Watercolor Botanical',
+          prompt: 'A delicate botanical watercolor illustration of blooming blue eucalyptus and wild poppies on textured cold-press cotton paper, airy white background, soft natural pigments.',
+          icon: 'palette',
+          ratio: '3:4'
+        },
+        {
+          title: 'Retro Sci-Fi Landscape',
+          prompt: 'A wide cinematic retro-futuristic landscape of twin pastel moons rising above terraced glass greenhouses in a tranquil desert valley at dusk, clean atmospheric glow.',
+          icon: 'sparkles',
+          ratio: '16:9'
+        }
+      ];
+
+      const state = {
+        selectedModelId: 'gemini-2.5-flash-image',
+        apiKey: '',
+        cfAccountId: '',
+        cfToken: '',
+        rememberKey: false,
+        modalTab: 'gemini',
+        sessions: [],
+        currentSessionId: null,
+        attachments: [], // { id, name, mimeType, base64, sizeBytes, dataUrl }
+        aspectRatio: 'auto',
+        imageSize: '1K',
+        imageOnly: false,
+        isGenerating: false,
+        abortController: null,
+        lightboxTarget: null // { dataUrl, mimeType, base64, name, width, height, sizeBytes, canEdit }
+      };
+
+      function getSelectedModel() {
+        return MODELS.find(m => m.id === state.selectedModelId) || MODELS[0];
+      }
+
+      // ============================================================
+      // DOM References
+      // ============================================================
+      const el = {
+        sidebar: document.getElementById('sidebar'),
+        sidebarBackdrop: document.getElementById('sidebarBackdrop'),
+        toggleSidebarBtn: document.getElementById('toggleSidebarBtn'),
+        closeSidebarBtn: document.getElementById('closeSidebarBtn'),
+        newChatBtn: document.getElementById('newChatBtn'),
+        headerNewChatBtn: document.getElementById('headerNewChatBtn'),
+        sessionList: document.getElementById('sessionList'),
+        sidebarApiKeyBtn: document.getElementById('sidebarApiKeyBtn'),
+        sidebarApiStatusText: document.getElementById('sidebarApiStatusText'),
+        sidebarApiDot: document.getElementById('sidebarApiDot'),
+        headerApiKeyBtn: document.getElementById('headerApiKeyBtn'),
+        headerApiDot: document.getElementById('headerApiDot'),
+        headerApiText: document.getElementById('headerApiText'),
+        headerSubtitle: document.getElementById('headerSubtitle'),
+        headerModelSelect: document.getElementById('headerModelSelect'),
+        sidebarModelSelect: document.getElementById('sidebarModelSelect'),
+        resolutionWrap: document.getElementById('resolutionWrap'),
+        resolutionSelect: document.getElementById('resolutionSelect'),
+        composerFootnote: document.getElementById('composerFootnote'),
+        tabGeminiBtn: document.getElementById('tabGeminiBtn'),
+        tabCloudflareBtn: document.getElementById('tabCloudflareBtn'),
+        panelGemini: document.getElementById('panelGemini'),
+        panelCloudflare: document.getElementById('panelCloudflare'),
+        cfAccountIdInput: document.getElementById('cfAccountIdInput'),
+        cfTokenInput: document.getElementById('cfTokenInput'),
+        themeToggleBtn: document.getElementById('themeToggleBtn'),
+        dropZone: document.getElementById('dropZone'),
+        dragOverlay: document.getElementById('dragOverlay'),
+        chatContainer: document.getElementById('chatContainer'),
+        chatInner: document.getElementById('chatInner'),
+        attachmentPreviewBar: document.getElementById('attachmentPreviewBar'),
+        promptInput: document.getElementById('promptInput'),
+        fileInput: document.getElementById('fileInput'),
+        attachBtn: document.getElementById('attachBtn'),
+        attachCountBadge: document.getElementById('attachCountBadge'),
+        aspectRatioSelect: document.getElementById('aspectRatioSelect'),
+        modalityToggleBtn: document.getElementById('modalityToggleBtn'),
+        modalityLabel: document.getElementById('modalityLabel'),
+        sendBtn: document.getElementById('sendBtn'),
+        stopBtn: document.getElementById('stopBtn'),
+        apiKeyModal: document.getElementById('apiKeyModal'),
+        closeApiKeyModal: document.getElementById('closeApiKeyModal'),
+        cancelApiKeyBtn: document.getElementById('cancelApiKeyBtn'),
+        clearApiKeyBtn: document.getElementById('clearApiKeyBtn'),
+        apiKeyForm: document.getElementById('apiKeyForm'),
+        apiKeyInput: document.getElementById('apiKeyInput'),
+        toggleKeyVisibility: document.getElementById('toggleKeyVisibility'),
+        rememberKeyCheckbox: document.getElementById('rememberKeyCheckbox'),
+        apiKeyError: document.getElementById('apiKeyError'),
+        lightboxModal: document.getElementById('lightboxModal'),
+        lightboxBackdrop: document.getElementById('lightboxBackdrop'),
+        lightboxImg: document.getElementById('lightboxImg'),
+        lightboxMeta: document.getElementById('lightboxMeta'),
+        lightboxSubMeta: document.getElementById('lightboxSubMeta'),
+        lightboxEditBtn: document.getElementById('lightboxEditBtn'),
+        lightboxDownloadBtn: document.getElementById('lightboxDownloadBtn'),
+        closeLightboxBtn: document.getElementById('closeLightboxBtn'),
+        toastContainer: document.getElementById('toastContainer')
+      };
+
+      // ============================================================
+      // Utilities
+      // ============================================================
+      function uid() {
+        return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+      }
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function safeGetStorage(key) {
+        try {
+          return window.localStorage.getItem(key);
+        } catch {
+          return null;
+        }
+      }
+
+      function safeSetStorage(key, value) {
+        try {
+          window.localStorage.setItem(key, value);
+        } catch {
+          // Ignore storage quota / sandbox restrictions
+        }
+      }
+
+      function safeRemoveStorage(key) {
+        try {
+          window.localStorage.removeItem(key);
+        } catch {
+          // Ignore
+        }
+      }
+
+      function formatBytes(bytes) {
+        if (!bytes || bytes < 0) return '—';
+        if (bytes < 1024) return `${bytes} B`;
+        if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+        return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+      }
+
+      function estimateBase64Bytes(b64) {
+        if (!b64) return 0;
+        const padding = (b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0);
+        return Math.max(0, Math.floor((b64.length * 3) / 4) - padding);
+      }
+
+      function mimeToExt(mime) {
+        const map = {
+          'image/png': 'png',
+          'image/jpeg': 'jpg',
+          'image/jpg': 'jpg',
+          'image/webp': 'webp',
+          'image/heic': 'heic',
+          'image/heif': 'heif'
+        };
+        return map[(mime || '').toLowerCase()] || 'png';
+      }
+
+      function mimeToLabel(mime) {
+        return mimeToExt(mime).toUpperCase();
+      }
+
+      function showToast(message, type = 'info') {
+        const colors = {
+          info: 'bg-slate-900 text-white dark:bg-zinc-100 dark:text-zinc-900',
+          success: 'bg-emerald-600 text-white',
+          error: 'bg-rose-600 text-white',
+          warning: 'bg-amber-500 text-white'
+        };
+        const toast = document.createElement('div');
+        toast.className = `pointer-events-auto px-4 py-2.5 rounded-xl text-xs font-medium shadow-lg flex items-center gap-2 transition-all duration-200 ${colors[type] || colors.info}`;
+        toast.textContent = message;
+        el.toastContainer.appendChild(toast);
+        setTimeout(() => {
+          toast.style.opacity = '0';
+          toast.style.transform = 'translateY(6px)';
+          setTimeout(() => toast.remove(), 220);
+        }, 3000);
+      }
+
+      async function copyText(text) {
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(text);
+            showToast('Prompt copied to clipboard', 'success');
+            return;
+          }
+        } catch {
+          // Fallback below
+        }
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+          showToast('Prompt copied to clipboard', 'success');
+        } catch {
+          showToast('Could not copy prompt', 'error');
+        }
+      }
+
+      function base64ToBlob(base64, mimeType) {
+        const binaryString = atob(base64);
+        const len = binaryString.length;
+        const bytes = new Uint8Array(len);
+        for (let i = 0; i < len; i++) {
+          bytes[i] = binaryString.charCodeAt(i);
+        }
+        return new Blob([bytes], { type: mimeType || 'image/png' });
+      }
+
+      function downloadOriginalImage(base64, mimeType, suggestedName) {
+        try {
+          const ext = mimeToExt(mimeType);
+          const safeBase = (suggestedName || 'ai-image')
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-|-$/g, '')
+            .slice(0, 42) || 'ai-image';
+          const filename = `${safeBase}-${Date.now()}.${ext}`;
+          const blob = base64ToBlob(base64, mimeType);
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = filename;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          showToast(`Downloaded full-quality ${mimeToLabel(mimeType)} (${formatBytes(blob.size)})`, 'success');
+        } catch (err) {
+          console.error('Download failed:', err);
+          showToast('Download failed. Please try again.', 'error');
+        }
+      }
+
+      function refreshIcons() {
+        if (window.lucide && typeof window.lucide.createIcons === 'function') {
+          window.lucide.createIcons();
+        }
+      }
+
+      function scrollToBottom(smooth = true) {
+        requestAnimationFrame(() => {
+          el.chatContainer.scrollTo({
+            top: el.chatContainer.scrollHeight,
+            behavior: smooth ? 'smooth' : 'auto'
+          });
+        });
+      }
+
+      // ============================================================
+      // Theme Management
+      // ============================================================
+      function initTheme() {
+        const saved = safeGetStorage(STORAGE_KEY_THEME);
+        const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        if (saved === 'dark' || (!saved && prefersDark)) {
+          document.documentElement.classList.add('dark');
+        } else {
+          document.documentElement.classList.remove('dark');
+        }
+      }
+
+      function toggleTheme() {
+        const isDark = document.documentElement.classList.toggle('dark');
+        safeSetStorage(STORAGE_KEY_THEME, isDark ? 'dark' : 'light');
+        refreshIcons();
+      }
+
+      // ============================================================
+      // API Key Management
+      // ============================================================
+      function populateModelSelects() {
+        const groups = {};
+        MODELS.forEach(m => {
+          if (!groups[m.group]) groups[m.group] = [];
+          groups[m.group].push(m);
+        });
+        const html = Object.entries(groups).map(([groupName, list]) => {
+          const opts = list.map(m => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.label)}</option>`).join('');
+          return `<optgroup label="${escapeHtml(groupName)}">${opts}</optgroup>`;
+        }).join('');
+        el.headerModelSelect.innerHTML = html;
+        el.sidebarModelSelect.innerHTML = html;
+        el.headerModelSelect.value = state.selectedModelId;
+        el.sidebarModelSelect.value = state.selectedModelId;
+      }
+
+      function syncModelUI() {
+        const model = getSelectedModel();
+        el.headerModelSelect.value = model.id;
+        el.sidebarModelSelect.value = model.id;
+        el.headerSubtitle.textContent = `${model.provider === 'cloudflare' ? 'Cloudflare Workers AI • ' : 'Gemini API • '}${model.id}`;
+
+        // Resolution dropdown visibility
+        if (model.resolutions && model.resolutions.length > 0) {
+          el.resolutionWrap.classList.remove('hidden');
+          el.resolutionSelect.innerHTML = model.resolutions.map(r => `<option value="${r}">${r}</option>`).join('');
+          if (!model.resolutions.includes(state.imageSize)) {
+            state.imageSize = model.resolutions.includes('1K') ? '1K' : model.resolutions[0];
+          }
+          el.resolutionSelect.value = state.imageSize;
+        } else {
+          el.resolutionWrap.classList.add('hidden');
+        }
+
+        // Modality toggle & attach button state
+        el.modalityToggleBtn.classList.toggle('hidden', !model.supportsModality);
+        if (!model.supportsEdit) {
+          el.attachBtn.title = 'Image editing requires a Gemini model — attaching will prompt to switch';
+          el.composerFootnote.innerHTML = `Text-to-image via <code class="px-1 py-0.5 rounded bg-slate-200/60 dark:bg-zinc-800 text-[10px]">${escapeHtml(model.id)}</code> (Cloudflare free tier). Switch to a Gemini model for image editing.`;
+        } else {
+          el.attachBtn.title = 'Attach up to 3 images to edit';
+          el.composerFootnote.innerHTML = `For editing, attached images and your prompt are sent together to <code class="px-1 py-0.5 rounded bg-slate-200/60 dark:bg-zinc-800 text-[10px]">${escapeHtml(model.id)}</code>. Downloads preserve the original full-resolution file.`;
+        }
+
+        updateApiStatusUI();
+      }
+
+      function setSelectedModel(modelId) {
+        if (!MODELS.some(m => m.id === modelId)) return;
+        state.selectedModelId = modelId;
+        safeSetStorage(STORAGE_KEY_MODEL, modelId);
+        syncModelUI();
+        const m = getSelectedModel();
+        showToast(`Switched to ${m.label}`, 'info');
+      }
+
+      function hasCredentialsForModel(model) {
+        if (model.provider === 'cloudflare') {
+          return Boolean(state.cfAccountId && state.cfAccountId.trim() && state.cfToken && state.cfToken.trim());
+        }
+        return Boolean(state.apiKey && state.apiKey.trim());
+      }
+
+      function updateApiStatusUI() {
+        const model = getSelectedModel();
+        const connected = hasCredentialsForModel(model);
+        const providerShort = model.provider === 'cloudflare' ? 'CF' : 'Gemini';
+        el.headerApiDot.className = `w-2 h-2 rounded-full ${connected ? 'bg-emerald-500' : 'bg-amber-400'}`;
+        el.headerApiText.textContent = connected ? `${providerShort} Ready` : `Add ${providerShort} Key`;
+        el.sidebarApiDot.className = `w-2 h-2 rounded-full ${connected ? 'bg-emerald-500' : 'bg-amber-400'}`;
+        el.sidebarApiStatusText.textContent = connected ? `${providerShort} Connected` : 'Configure API Keys';
+      }
+
+      function setModalTab(tab) {
+        state.modalTab = tab;
+        const isGemini = tab === 'gemini';
+        el.tabGeminiBtn.className = `pb-2.5 px-1 text-xs font-semibold border-b-2 transition cursor-pointer ${isGemini ? 'border-brand-600 text-brand-600 dark:text-brand-400' : 'border-transparent text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200'}`;
+        el.tabCloudflareBtn.className = `pb-2.5 px-1 text-xs font-semibold border-b-2 transition cursor-pointer ${!isGemini ? 'border-brand-600 text-brand-600 dark:text-brand-400' : 'border-transparent text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200'}`;
+        el.panelGemini.classList.toggle('hidden', !isGemini);
+        el.panelCloudflare.classList.toggle('hidden', isGemini);
+        el.apiKeyError.classList.add('hidden');
+      }
+
+      function openApiKeyModal(preferredTab) {
+        const model = getSelectedModel();
+        el.apiKeyInput.value = state.apiKey || '';
+        el.cfAccountIdInput.value = state.cfAccountId || '';
+        el.cfTokenInput.value = state.cfToken || '';
+        el.rememberKeyCheckbox.checked = state.rememberKey;
+        el.apiKeyError.classList.add('hidden');
+        setModalTab(preferredTab === 'cloudflare' || preferredTab === 'gemini' ? preferredTab : model.provider);
+        el.apiKeyModal.classList.remove('hidden');
+        el.apiKeyModal.classList.add('flex');
+        setTimeout(() => {
+          if (state.modalTab === 'cloudflare') el.cfAccountIdInput.focus();
+          else el.apiKeyInput.focus();
+        }, 60);
+      }
+
+      function closeApiKeyModal() {
+        el.apiKeyModal.classList.add('hidden');
+        el.apiKeyModal.classList.remove('flex');
+      }
+
+      // ============================================================
+      // Sessions Management
+      // ============================================================
+      function createNewSession() {
+        const id = uid();
+        const session = {
+          id,
+          title: 'New Session',
+          createdAt: Date.now(),
+          messages: []
+        };
+        state.sessions.unshift(session);
+        state.currentSessionId = id;
+        renderSessions();
+        renderChat();
+        closeMobileSidebar();
+        el.promptInput.focus();
+      }
+
+      function getCurrentSession() {
+        return state.sessions.find(s => s.id === state.currentSessionId) || null;
+      }
+
+      function switchSession(id) {
+        if (state.isGenerating) {
+          showToast('Wait for the current image to finish or press Stop', 'warning');
+          return;
+        }
+        state.currentSessionId = id;
+        renderSessions();
+        renderChat();
+        closeMobileSidebar();
+      }
+
+      function deleteSession(id, e) {
+        e.stopPropagation();
+        if (state.isGenerating && state.currentSessionId === id) {
+          if (state.abortController) state.abortController.abort();
+        }
+        state.sessions = state.sessions.filter(s => s.id !== id);
+        if (state.sessions.length === 0) {
+          createNewSession();
+        } else if (state.currentSessionId === id) {
+          state.currentSessionId = state.sessions[0].id;
+        }
+        renderSessions();
+        renderChat();
+      }
+
+      function renderSessions() {
+        el.sessionList.innerHTML = '';
+        state.sessions.forEach(session => {
+          const isActive = session.id === state.currentSessionId;
+          const imgCount = session.messages.reduce((sum, m) => sum + (m.images ? m.images.length : 0), 0);
+          const item = document.createElement('div');
+          item.className = `group flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl cursor-pointer transition text-sm ${
+            isActive
+              ? 'bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300 font-medium'
+              : 'text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800/70'
+          }`;
+          item.innerHTML = `
+            <div class="flex items-center gap-2.5 min-w-0 flex-1">
+              <i data-lucide="image" class="w-4 h-4 shrink-0 ${isActive ? 'text-brand-600 dark:text-brand-400' : 'text-slate-400 dark:text-zinc-500'}"></i>
+              <div class="min-w-0 flex-1">
+                <p class="truncate text-xs leading-snug">${escapeHtml(session.title)}</p>
+                ${imgCount > 0 ? `<p class="text-[10px] opacity-70">${imgCount} image${imgCount === 1 ? '' : 's'}</p>` : ''}
+              </div>
+            </div>
+            <button data-delete-session="${escapeHtml(session.id)}" class="opacity-0 group-hover:opacity-100 p-1 rounded-md hover:bg-slate-200 dark:hover:bg-zinc-700 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 transition cursor-pointer" title="Delete session" aria-label="Delete session">
+              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+            </button>
+          `;
+          item.addEventListener('click', () => switchSession(session.id));
+          const delBtn = item.querySelector('[data-delete-session]');
+          delBtn.addEventListener('click', (e) => deleteSession(session.id, e));
+          el.sessionList.appendChild(item);
+        });
+        refreshIcons();
+      }
+
+      // ============================================================
+      // Attachment Handling (Image Upload / Drag-Drop / Edit-Again)
+      // ============================================================
+      function readFileAsAttachment(file) {
+        return new Promise((resolve, reject) => {
+          const mime = (file.type || 'image/png').toLowerCase();
+          if (!SUPPORTED_MIMES.includes(mime)) {
+            reject(new Error(`Unsupported format "${file.name}". Use PNG, JPEG, WEBP, HEIC, or HEIF.`));
+            return;
+          }
+          if (file.size > MAX_FILE_BYTES) {
+            reject(new Error(`"${file.name}" exceeds the 7 MB inline image limit.`));
+            return;
+          }
+          const reader = new FileReader();
+          reader.onload = () => {
+            const dataUrl = reader.result;
+            const commaIdx = dataUrl.indexOf(',');
+            const base64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : '';
+            resolve({
+              id: uid(),
+              name: file.name || 'attached-image',
+              mimeType: mime,
+              base64,
+              sizeBytes: file.size,
+              dataUrl
+            });
+          };
+          reader.onerror = () => reject(new Error(`Could not read "${file.name}".`));
+          reader.readAsDataURL(file);
+        });
+      }
+
+      async function handleIncomingFiles(fileList) {
+        const files = Array.from(fileList || []).filter(f => f.type.startsWith('image/') || /\.(png|jpe?g|webp|heic|heif)$/i.test(f.name));
+        if (files.length === 0) {
+          showToast('Please select valid image files', 'warning');
+          return;
+        }
+        const remaining = MAX_ATTACHMENTS - state.attachments.length;
+        if (remaining <= 0) {
+          showToast(`Maximum ${MAX_ATTACHMENTS} reference images per prompt`, 'warning');
+          return;
+        }
+        const toAdd = files.slice(0, remaining);
+        if (files.length > remaining) {
+          showToast(`Only adding first ${remaining} image(s) (max ${MAX_ATTACHMENTS})`, 'warning');
+        }
+        for (const file of toAdd) {
+          try {
+            const att = await readFileAsAttachment(file);
+            state.attachments.push(att);
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+        }
+        renderAttachments();
+        el.fileInput.value = '';
+        el.promptInput.focus();
+      }
+
+      function attachImageObjectForEditing(img) {
+        if (state.attachments.length >= MAX_ATTACHMENTS) {
+          showToast(`Remove an attached image first (max ${MAX_ATTACHMENTS})`, 'warning');
+          return;
+        }
+        const ext = mimeToExt(img.mimeType);
+        state.attachments.push({
+          id: uid(),
+          name: `edit-source.${ext}`,
+          mimeType: img.mimeType || 'image/png',
+          base64: img.base64,
+          sizeBytes: img.sizeBytes || estimateBase64Bytes(img.base64),
+          dataUrl: img.dataUrl
+        });
+        renderAttachments();
+        el.promptInput.placeholder = 'Describe how you want to edit the attached image...';
+        el.promptInput.focus();
+        showToast('Image attached for editing — describe your changes below', 'info');
+      }
+
+      function removeAttachment(id) {
+        state.attachments = state.attachments.filter(a => a.id !== id);
+        renderAttachments();
+      }
+
+      function renderAttachments() {
+        const count = state.attachments.length;
+        el.attachCountBadge.textContent = `${count}/${MAX_ATTACHMENTS}`;
+        el.attachCountBadge.classList.toggle('hidden', count === 0);
+
+        if (count === 0) {
+          el.attachmentPreviewBar.innerHTML = '';
+          el.attachmentPreviewBar.classList.add('hidden');
+          el.promptInput.placeholder = 'Describe an image to generate, or attach image(s) to edit...';
+          return;
+        }
+
+        el.attachmentPreviewBar.classList.remove('hidden');
+        el.promptInput.placeholder = 'Describe how to edit or combine the attached image(s)...';
+        el.attachmentPreviewBar.innerHTML = '';
+
+        state.attachments.forEach(att => {
+          const chip = document.createElement('div');
+          chip.className = 'relative group flex items-center gap-2 pr-7 pl-1.5 py-1.5 rounded-xl bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 max-w-[200px]';
+          chip.innerHTML = `
+            <img src="${att.dataUrl}" alt="${escapeHtml(att.name)}" class="w-10 h-10 rounded-lg object-cover shrink-0 border border-slate-200 dark:border-zinc-700" />
+            <div class="min-w-0">
+              <p class="text-[11px] font-medium text-slate-700 dark:text-zinc-200 truncate">${escapeHtml(att.name)}</p>
+              <p class="text-[10px] text-slate-400 dark:text-zinc-500">${mimeToLabel(att.mimeType)} • ${formatBytes(att.sizeBytes)}</p>
+            </div>
+            <button data-remove-att="${escapeHtml(att.id)}" type="button" class="absolute top-1 right-1 p-0.5 rounded-full bg-slate-200 hover:bg-rose-500 hover:text-white dark:bg-zinc-700 dark:hover:bg-rose-500 text-slate-500 dark:text-zinc-300 transition cursor-pointer" aria-label="Remove image">
+              <i data-lucide="x" class="w-3 h-3"></i>
+            </button>
+          `;
+          chip.querySelector('[data-remove-att]').addEventListener('click', () => removeAttachment(att.id));
+          el.attachmentPreviewBar.appendChild(chip);
+        });
+        refreshIcons();
+      }
+
+      // ============================================================
+      // Lightbox Inspector
+      // ============================================================
+      function openLightbox(target) {
+        state.lightboxTarget = target;
+        el.lightboxImg.src = target.dataUrl;
+        const dim = target.width && target.height ? `${target.width} × ${target.height} px` : 'Original resolution';
+        el.lightboxMeta.textContent = `${mimeToLabel(target.mimeType)} • ${dim} • ${formatBytes(target.sizeBytes)}`;
+        el.lightboxSubMeta.textContent = target.prompt || target.name || '';
+        el.lightboxEditBtn.classList.toggle('hidden', !target.canEdit);
+        el.lightboxModal.classList.remove('hidden');
+        el.lightboxModal.classList.add('flex');
+        refreshIcons();
+      }
+
+      function closeLightbox() {
+        el.lightboxModal.classList.add('hidden');
+        el.lightboxModal.classList.remove('flex');
+        state.lightboxTarget = null;
+      }
+
+      // ============================================================
+      // Rendering Chat Messages
+      // ============================================================
+      function renderEmptyState() {
+        const wrapper = document.createElement('div');
+        wrapper.className = 'py-8 sm:py-14 flex flex-col items-center text-center msg-enter';
+        wrapper.innerHTML = `
+          <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-brand-500 via-indigo-500 to-purple-600 flex items-center justify-center text-white shadow-lg shadow-brand-500/25 mb-5">
+            <i data-lucide="sparkles" class="w-7 h-7"></i>
+          </div>
+          <h2 class="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-zinc-100">
+            What would you like to create?
+          </h2>
+          <p class="mt-2.5 text-sm text-slate-500 dark:text-zinc-400 max-w-lg leading-relaxed">
+            Generate images with the latest Gemini <span class="font-medium text-slate-700 dark:text-zinc-200">Nano Banana</span> models or free <span class="font-medium text-slate-700 dark:text-zinc-200">Cloudflare Workers AI (FLUX)</span> models, or attach up to 3 images to edit with Gemini.
+          </p>
+
+          <div class="mt-8 grid grid-cols-1 sm:grid-cols-2 gap-3 w-full max-w-2xl text-left">
+            ${STARTER_PROMPTS.map((s, idx) => `
+              <button data-starter="${idx}" class="group p-4 rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800 hover:border-brand-300 dark:hover:border-brand-500/50 hover:shadow-md transition text-left cursor-pointer">
+                <div class="flex items-center justify-between mb-1.5">
+                  <span class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-zinc-100">
+                    <i data-lucide="${s.icon}" class="w-3.5 h-3.5 text-brand-500"></i>
+                    ${escapeHtml(s.title)}
+                  </span>
+                  <span class="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 text-slate-500 dark:text-zinc-400">${s.ratio}</span>
+                </div>
+                <p class="text-xs text-slate-500 dark:text-zinc-400 line-clamp-2 leading-relaxed">${escapeHtml(s.prompt)}</p>
+              </button>
+            `).join('')}
+          </div>
+
+          <div class="mt-6 flex flex-wrap items-center justify-center gap-4 text-[11px] text-slate-400 dark:text-zinc-500">
+            <span class="inline-flex items-center gap-1.5"><i data-lucide="image-plus" class="w-3.5 h-3.5"></i> Drag & drop images to edit</span>
+            <span class="inline-flex items-center gap-1.5"><i data-lucide="wand-2" class="w-3.5 h-3.5"></i> One-click iterative editing</span>
+            <span class="inline-flex items-center gap-1.5"><i data-lucide="download" class="w-3.5 h-3.5"></i> Full-quality downloads</span>
+          </div>
+        `;
+        wrapper.querySelectorAll('[data-starter]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const idx = Number(btn.getAttribute('data-starter'));
+            const starter = STARTER_PROMPTS[idx];
+            el.promptInput.value = starter.prompt;
+            el.aspectRatioSelect.value = starter.ratio;
+            state.aspectRatio = starter.ratio;
+            autoResizeTextarea();
+            el.promptInput.focus();
+          });
+        });
+        return wrapper;
+      }
+
+      function createUserMessageElement(msg) {
+        const div = document.createElement('div');
+        div.className = 'flex justify-end msg-enter';
+
+        const imagesHtml = (msg.images && msg.images.length > 0)
+          ? `<div class="flex flex-wrap gap-2 mb-2.5 justify-end">
+              ${msg.images.map((img, i) => `
+                <button data-user-img="${i}" type="button" class="relative group rounded-xl overflow-hidden border border-white/25 shadow-sm cursor-pointer">
+                  <img src="${img.dataUrl}" alt="${escapeHtml(img.name || 'Attached image')}" class="w-24 h-24 sm:w-28 sm:h-28 object-cover transition group-hover:scale-105" />
+                  <span class="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/60 text-[9px] font-semibold text-white uppercase">${mimeToLabel(img.mimeType)}</span>
+                </button>
+              `).join('')}
+            </div>`
+          : '';
+
+        const metaBadges = [];
+        if (msg.images && msg.images.length > 0) metaBadges.push(`Edit • ${msg.images.length} input${msg.images.length > 1 ? 's' : ''}`);
+        if (msg.aspectRatio && msg.aspectRatio !== 'auto') metaBadges.push(msg.aspectRatio);
+
+        div.innerHTML = `
+          <div class="max-w-[85%] sm:max-w-[75%] flex flex-col items-end">
+            ${imagesHtml}
+            ${msg.text ? `<div class="px-4 py-2.5 rounded-2xl rounded-tr-sm bg-brand-600 text-white text-sm leading-relaxed shadow-sm whitespace-pre-wrap break-words">${escapeHtml(msg.text)}</div>` : ''}
+            ${metaBadges.length ? `<span class="mt-1 px-1 text-[10px] text-slate-400 dark:text-zinc-500">${metaBadges.join(' • ')}</span>` : ''}
+          </div>
+        `;
+
+        if (msg.images && msg.images.length > 0) {
+          div.querySelectorAll('[data-user-img]').forEach(btn => {
+            btn.addEventListener('click', () => {
+              const img = msg.images[Number(btn.getAttribute('data-user-img'))];
+              openLightbox({
+                ...img,
+                prompt: msg.text,
+                canEdit: true
+              });
+            });
+          });
+        }
+
+        return div;
+      }
+
+      function createAssistantMessageElement(msg) {
+        const div = document.createElement('div');
+        div.className = 'flex items-start gap-3 msg-enter';
+
+        const avatarHtml = `
+          <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-brand-500 to-purple-600 flex items-center justify-center text-white shadow-sm shrink-0 mt-0.5">
+            <i data-lucide="sparkles" class="w-4 h-4"></i>
+          </div>
+        `;
+
+        // Loading state
+        if (msg.status === 'loading') {
+          div.innerHTML = `
+            ${avatarHtml}
+            <div class="flex-1 min-w-0 max-w-lg space-y-2.5">
+              <div class="flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-zinc-400">
+                <span class="inline-block w-2 h-2 rounded-full bg-brand-500 animate-pulse"></span>
+                <span>${msg.isEdit ? 'Editing image with' : 'Generating image with'} ${escapeHtml(msg.modelId || state.selectedModelId)}...</span>
+              </div>
+              <div class="w-full aspect-square max-w-sm rounded-2xl shimmer-box border border-slate-200/70 dark:border-zinc-800"></div>
+            </div>
+          `;
+          return div;
+        }
+
+        // Error state
+        if (msg.status === 'error') {
+          div.innerHTML = `
+            ${avatarHtml}
+            <div class="flex-1 min-w-0 max-w-xl">
+              <div class="p-4 rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 space-y-2.5">
+                <div class="flex items-start gap-2.5">
+                  <i data-lucide="alert-circle" class="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5"></i>
+                  <div class="min-w-0">
+                    <p class="text-xs font-semibold text-rose-800 dark:text-rose-300">Request failed</p>
+                    <p class="text-xs text-rose-700 dark:text-rose-200/90 mt-0.5 break-words leading-relaxed">${escapeHtml(msg.error || 'Unknown error occurred.')}</p>
+                  </div>
+                </div>
+                <div class="flex items-center gap-2 pl-6">
+                  <button data-retry-msg="${escapeHtml(msg.id)}" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-medium transition cursor-pointer">
+                    <i data-lucide="rotate-ccw" class="w-3 h-3"></i>
+                    <span>Retry</span>
+                  </button>
+                  <button data-open-key="1" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-zinc-900 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs font-medium hover:bg-rose-50 dark:hover:bg-zinc-800 transition cursor-pointer">
+                    <i data-lucide="key-round" class="w-3 h-3"></i>
+                    <span>Check API Key</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          `;
+          div.querySelector('[data-retry-msg]').addEventListener('click', () => retryFromRequest(msg.requestPayloadRef));
+          div.querySelector('[data-open-key]').addEventListener('click', openApiKeyModal);
+          return div;
+        }
+
+        // Completed state
+        const container = document.createElement('div');
+        container.className = 'flex-1 min-w-0 space-y-3';
+
+        if (msg.text) {
+          const textEl = document.createElement('div');
+          textEl.className = 'text-sm text-slate-800 dark:text-zinc-200 leading-relaxed whitespace-pre-wrap break-words bg-white dark:bg-zinc-900 border border-slate-200/70 dark:border-zinc-800 rounded-2xl rounded-tl-sm px-4 py-3 shadow-xs';
+          textEl.textContent = msg.text;
+          container.appendChild(textEl);
+        }
+
+        if (msg.images && msg.images.length > 0) {
+          const grid = document.createElement('div');
+          grid.className = msg.images.length > 1 ? 'grid grid-cols-1 sm:grid-cols-2 gap-3' : 'max-w-lg';
+
+          msg.images.forEach((img, idx) => {
+            const card = document.createElement('div');
+            card.className = 'group rounded-2xl overflow-hidden bg-white dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800 shadow-sm hover:shadow-md transition';
+
+            const imgWrap = document.createElement('div');
+            imgWrap.className = 'relative bg-slate-100 dark:bg-zinc-950 cursor-zoom-in overflow-hidden';
+
+            const imageNode = document.createElement('img');
+            imageNode.src = img.dataUrl;
+            imageNode.alt = msg.promptText || 'Generated image';
+            imageNode.className = 'w-full h-auto block object-contain max-h-[540px] mx-auto';
+
+            imageNode.addEventListener('load', () => {
+              img.width = imageNode.naturalWidth;
+              img.height = imageNode.naturalHeight;
+              const badge = card.querySelector('[data-dim-badge]');
+              if (badge) {
+                badge.textContent = `${mimeToLabel(img.mimeType)} • ${img.width}×${img.height}`;
+              }
+            });
+
+            imgWrap.appendChild(imageNode);
+            imgWrap.addEventListener('click', () => {
+              openLightbox({
+                ...img,
+                prompt: msg.promptText,
+                canEdit: true
+              });
+            });
+
+            const badgeOverlay = document.createElement('div');
+            badgeOverlay.className = 'absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-black/55 backdrop-blur-xs text-[10px] font-semibold text-white tracking-wide';
+            badgeOverlay.setAttribute('data-dim-badge', '1');
+            badgeOverlay.textContent = img.width && img.height
+              ? `${mimeToLabel(img.mimeType)} • ${img.width}×${img.height}`
+              : `${mimeToLabel(img.mimeType)} • ${formatBytes(img.sizeBytes)}`;
+            imgWrap.appendChild(badgeOverlay);
+
+            // Action bar below image
+            const actionBar = document.createElement('div');
+            actionBar.className = 'px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 dark:border-zinc-800/80';
+            actionBar.innerHTML = `
+              <div class="flex items-center gap-1.5">
+                <button data-download-img="${idx}" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-medium shadow-xs transition cursor-pointer" title="Download original full-quality image">
+                  <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                  <span>Download</span>
+                </button>
+                <button data-edit-img="${idx}" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-slate-700 dark:text-zinc-200 text-xs font-medium transition cursor-pointer" title="Attach this image to edit it">
+                  <i data-lucide="wand-2" class="w-3.5 h-3.5"></i>
+                  <span>Edit</span>
+                </button>
+              </div>
+              <div class="flex items-center gap-1">
+                <button data-zoom-img="${idx}" type="button" class="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:text-zinc-400 dark:hover:text-zinc-100 dark:hover:bg-zinc-800 transition cursor-pointer" title="View full size">
+                  <i data-lucide="maximize-2" class="w-3.5 h-3.5"></i>
+                </button>
+                <button data-copy-prompt="${idx}" type="button" class="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:text-zinc-400 dark:hover:text-zinc-100 dark:hover:bg-zinc-800 transition cursor-pointer" title="Copy prompt">
+                  <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                </button>
+                <button data-regen-img="${idx}" type="button" class="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:text-zinc-400 dark:hover:text-zinc-100 dark:hover:bg-zinc-800 transition cursor-pointer" title="Regenerate">
+                  <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            `;
+
+            actionBar.querySelector(`[data-download-img="${idx}"]`).addEventListener('click', () => {
+              downloadOriginalImage(img.base64, img.mimeType, msg.promptText || 'gemini-image');
+            });
+            actionBar.querySelector(`[data-edit-img="${idx}"]`).addEventListener('click', () => {
+              attachImageObjectForEditing(img);
+            });
+            actionBar.querySelector(`[data-zoom-img="${idx}"]`).addEventListener('click', () => {
+              openLightbox({
+                ...img,
+                prompt: msg.promptText,
+                canEdit: true
+              });
+            });
+            actionBar.querySelector(`[data-copy-prompt="${idx}"]`).addEventListener('click', () => {
+              copyText(msg.promptText || '');
+            });
+            actionBar.querySelector(`[data-regen-img="${idx}"]`).addEventListener('click', () => {
+              retryFromRequest(msg.requestPayloadRef);
+            });
+
+            card.appendChild(imgWrap);
+            card.appendChild(actionBar);
+            grid.appendChild(card);
+          });
+
+          container.appendChild(grid);
+        }
+
+        if (msg.metaFooter) {
+          const footerEl = document.createElement('p');
+          footerEl.className = 'text-[10px] text-slate-400 dark:text-zinc-500 pl-1';
+          footerEl.textContent = msg.metaFooter;
+          container.appendChild(footerEl);
+        }
+
+        const avatarWrap = document.createElement('div');
+        avatarWrap.innerHTML = avatarHtml;
+        div.appendChild(avatarWrap.firstElementChild);
+        div.appendChild(container);
+        return div;
+      }
+
+      function renderChat() {
+        const session = getCurrentSession();
+        el.chatInner.innerHTML = '';
+
+        if (!session || session.messages.length === 0) {
+          el.chatInner.appendChild(renderEmptyState());
+          refreshIcons();
+          return;
+        }
+
+        session.messages.forEach(msg => {
+          if (msg.role === 'user') {
+            el.chatInner.appendChild(createUserMessageElement(msg));
+          } else {
+            el.chatInner.appendChild(createAssistantMessageElement(msg));
+          }
+        });
+        refreshIcons();
+        scrollToBottom(false);
+      }
+
+      // ============================================================
+      // Gemini 2.5 Flash Image API Request
+      // ============================================================
+      function setGeneratingUI(active) {
+        state.isGenerating = active;
+        el.sendBtn.classList.toggle('hidden', active);
+        el.stopBtn.classList.toggle('hidden', !active);
+        el.promptInput.disabled = active;
+        el.attachBtn.disabled = active;
+      }
+
+      function arrayBufferToBase64(buffer) {
+        const bytes = new Uint8Array(buffer);
+        let binary = '';
+        const chunk = 0x8000;
+        for (let i = 0; i < bytes.length; i += chunk) {
+          binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+        }
+        return btoa(binary);
+      }
+
+      async function executeGeneration({ promptText, images, aspectRatio, imageSize, imageOnly, modelId }) {
+        const session = getCurrentSession();
+        if (!session) return;
+
+        const activeModel = MODELS.find(m => m.id === (modelId || state.selectedModelId)) || getSelectedModel();
+        const reqRef = {
+          promptText,
+          images: images ? [...images] : [],
+          aspectRatio,
+          imageSize: imageSize || state.imageSize,
+          imageOnly,
+          modelId: activeModel.id
+        };
+
+        const assistantMsg = {
+          id: uid(),
+          role: 'assistant',
+          status: 'loading',
+          modelId: activeModel.id,
+          isEdit: Boolean(images && images.length > 0 && activeModel.supportsEdit),
+          promptText: promptText || '',
+          requestPayloadRef: reqRef,
+          images: [],
+          text: ''
+        };
+        session.messages.push(assistantMsg);
+        renderChat();
+        scrollToBottom(true);
+
+        state.abortController = new AbortController();
+        setGeneratingUI(true);
+        const startTime = performance.now();
+
+        try {
+          let outTexts = [];
+          let outImages = [];
+          let extraMeta = null;
+
+          if (activeModel.provider === 'cloudflare') {
+            const cfUrl = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(state.cfAccountId.trim())}/ai/run/${activeModel.id}`;
+            const response = await fetch(cfUrl, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${state.cfToken.trim()}`
+              },
+              body: JSON.stringify({
+                prompt: (promptText || '').trim()
+              }),
+              signal: state.abortController.signal
+            });
+
+            if (!response.ok) {
+              const errData = await response.json().catch(() => null);
+              const errMsg = errData?.errors?.[0]?.message || `HTTP ${response.status} ${response.statusText}`;
+              throw new Error(errMsg);
+            }
+
+            const contentType = (response.headers.get('content-type') || '').toLowerCase();
+            if (contentType.includes('application/json')) {
+              const rawData = await response.json();
+              const b64 = rawData?.result?.image;
+              if (!b64) throw new Error('Cloudflare Workers AI did not return image data.');
+              const mime = 'image/jpeg';
+              outImages.push({
+                id: uid(),
+                mimeType: mime,
+                base64: b64,
+                dataUrl: `data:${mime};base64,${b64}`,
+                sizeBytes: estimateBase64Bytes(b64),
+                width: null,
+                height: null
+              });
+            } else {
+              const mime = contentType.startsWith('image/') ? contentType.split(';')[0] : 'image/png';
+              const buf = await response.arrayBuffer();
+              const b64 = arrayBufferToBase64(buf);
+              outImages.push({
+                id: uid(),
+                mimeType: mime,
+                base64: b64,
+                dataUrl: `data:${mime};base64,${b64}`,
+                sizeBytes: buf.byteLength,
+                width: null,
+                height: null
+              });
+            }
+            extraMeta = 'Free Tier';
+          } else {
+            // Gemini API (generateContent): send attached image data + text prompt in the same request
+            const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(activeModel.id)}:generateContent`;
+            const parts = [];
+            if (images && images.length > 0) {
+              images.forEach(img => {
+                parts.push({
+                  inlineData: {
+                    mimeType: img.mimeType,
+                    data: img.base64
+                  }
+                });
+              });
+            }
+            if (promptText && promptText.trim()) {
+              parts.push({ text: promptText.trim() });
+            }
+
+            const requestBody = {
+              contents: [{ parts }],
+              generationConfig: {
+                responseModalities: imageOnly ? ['IMAGE'] : ['TEXT', 'IMAGE']
+              }
+            };
+
+            const imageConfig = {};
+            if (aspectRatio && aspectRatio !== 'auto') {
+              imageConfig.aspectRatio = aspectRatio;
+            }
+            if (activeModel.resolutions && activeModel.resolutions.length > 0 && reqRef.imageSize) {
+              imageConfig.imageSize = reqRef.imageSize;
+            }
+            if (Object.keys(imageConfig).length > 0) {
+              requestBody.generationConfig.imageConfig = imageConfig;
+            }
+
+            const response = await fetch(endpoint, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'x-goog-api-key': state.apiKey.trim()
+              },
+              body: JSON.stringify(requestBody),
+              signal: state.abortController.signal
+            });
+
+            const rawData = await response.json().catch(() => null);
+
+            if (!response.ok) {
+              const errMsg = rawData?.error?.message || `HTTP ${response.status} ${response.statusText}`;
+              throw new Error(errMsg);
+            }
+
+            const candidates = rawData?.candidates || [];
+            if (!candidates.length) {
+              const blockReason = rawData?.promptFeedback?.blockReason;
+              throw new Error(blockReason ? `Request blocked (${blockReason}). Try adjusting your prompt.` : 'No response candidates were returned by the model.');
+            }
+
+            const firstCandidate = candidates[0];
+            if (firstCandidate.finishReason && firstCandidate.finishReason !== 'STOP' && !firstCandidate.content?.parts?.length) {
+              throw new Error(`Generation stopped (${firstCandidate.finishReason}). Try rephrasing your prompt.`);
+            }
+
+            const resParts = firstCandidate?.content?.parts || [];
+            resParts.forEach(part => {
+              if (typeof part.text === 'string' && part.text.trim()) {
+                outTexts.push(part.text.trim());
+              }
+              const inline = part.inlineData || part.inline_data;
+              if (inline && inline.data) {
+                const mime = inline.mimeType || inline.mime_type || 'image/png';
+                outImages.push({
+                  id: uid(),
+                  mimeType: mime,
+                  base64: inline.data,
+                  dataUrl: `data:${mime};base64,${inline.data}`,
+                  sizeBytes: estimateBase64Bytes(inline.data),
+                  width: null,
+                  height: null
+                });
+              }
+            });
+
+            const totalTokens = rawData?.usageMetadata?.totalTokenCount;
+            if (totalTokens) extraMeta = `${totalTokens.toLocaleString()} tokens`;
+          }
+
+          if (outImages.length === 0 && outTexts.length === 0) {
+            throw new Error('The model returned an empty response. Try making your prompt more descriptive.');
+          }
+
+          const elapsedSec = ((performance.now() - startTime) / 1000).toFixed(1);
+          const footerBits = [activeModel.id, `${elapsedSec}s`];
+          if (extraMeta) footerBits.push(extraMeta);
+
+          assistantMsg.status = 'done';
+          assistantMsg.text = outTexts.join('\n\n');
+          assistantMsg.images = outImages;
+          assistantMsg.metaFooter = footerBits.join(' • ');
+
+        } catch (err) {
+          if (err.name === 'AbortError') {
+            assistantMsg.status = 'error';
+            assistantMsg.error = 'Generation stopped by user.';
+          } else if (activeModel.provider === 'cloudflare' && (err.message === 'Failed to fetch' || err.name === 'TypeError')) {
+            assistantMsg.status = 'error';
+            assistantMsg.error = 'Could not reach Cloudflare Workers AI directly from the browser (their REST API typically blocks direct browser requests unless routed through a Cloudflare Worker proxy). Switch to a Gemini model or deploy a small proxy endpoint.';
+          } else {
+            assistantMsg.status = 'error';
+            assistantMsg.error = err.message || 'Network or API error occurred.';
+          }
+        } finally {
+          state.abortController = null;
+          setGeneratingUI(false);
+          renderSessions();
+          renderChat();
+          scrollToBottom(true);
+        }
+      }
+
+      async function handleSend() {
+        if (state.isGenerating) return;
+        const promptText = el.promptInput.value.trim();
+        const images = [...state.attachments];
+
+        if (!promptText && images.length === 0) {
+          showToast('Enter a prompt or attach an image to edit', 'warning');
+          return;
+        }
+
+        const activeModel = getSelectedModel();
+        if (images.length > 0 && !activeModel.supportsEdit) {
+          showToast(`${activeModel.label} is text-to-image only — switching to Gemini 2.5 Flash Image for editing`, 'info');
+          setSelectedModel('gemini-2.5-flash-image');
+        }
+
+        const effectiveModel = getSelectedModel();
+        if (!hasCredentialsForModel(effectiveModel)) {
+          showToast(`Add your ${effectiveModel.provider === 'cloudflare' ? 'Cloudflare Workers AI' : 'Gemini'} credentials first`, 'warning');
+          openApiKeyModal(effectiveModel.provider);
+          return;
+        }
+
+        const session = getCurrentSession();
+        if (!session) return;
+
+        // Set session title from first prompt
+        if (session.messages.length === 0) {
+          const baseTitle = promptText || `Image Edit (${images[0]?.name || 'image'})`;
+          session.title = baseTitle.length > 36 ? baseTitle.slice(0, 36) + '…' : baseTitle;
+        }
+
+        const userMsg = {
+          id: uid(),
+          role: 'user',
+          text: promptText,
+          images,
+          aspectRatio: state.aspectRatio
+        };
+        session.messages.push(userMsg);
+
+        // Clear composer
+        el.promptInput.value = '';
+        autoResizeTextarea();
+        state.attachments = [];
+        renderAttachments();
+        renderSessions();
+
+        await executeGeneration({
+          promptText,
+          images,
+          aspectRatio: state.aspectRatio,
+          imageSize: state.imageSize,
+          imageOnly: state.imageOnly,
+          modelId: effectiveModel.id
+        });
+      }
+
+      function retryFromRequest(reqRef) {
+        if (!reqRef || state.isGenerating) return;
+        const targetModel = MODELS.find(m => m.id === (reqRef.modelId || state.selectedModelId)) || getSelectedModel();
+        if (!hasCredentialsForModel(targetModel)) {
+          openApiKeyModal(targetModel.provider);
+          return;
+        }
+        executeGeneration(reqRef);
+      }
+
+      // ============================================================
+      // Textarea & Responsive Sidebar Helpers
+      // ============================================================
+      function autoResizeTextarea() {
+        el.promptInput.style.height = 'auto';
+        const nextHeight = Math.min(el.promptInput.scrollHeight, 160);
+        el.promptInput.style.height = `${nextHeight}px`;
+      }
+
+      function openMobileSidebar() {
+        el.sidebar.classList.remove('-translate-x-full');
+        el.sidebarBackdrop.classList.remove('hidden');
+      }
+
+      function closeMobileSidebar() {
+        el.sidebar.classList.add('-translate-x-full');
+        el.sidebarBackdrop.classList.add('hidden');
+      }
+
+      function toggleSidebar() {
+        if (window.innerWidth < 1024) {
+          if (el.sidebar.classList.contains('-translate-x-full')) {
+            openMobileSidebar();
+          } else {
+            closeMobileSidebar();
+          }
+        } else {
+          el.sidebar.classList.toggle('hidden');
+        }
+      }
+
+      // ============================================================
+      // Event Listeners
+      // ============================================================
+      el.toggleSidebarBtn.addEventListener('click', toggleSidebar);
+      el.closeSidebarBtn.addEventListener('click', closeMobileSidebar);
+      el.sidebarBackdrop.addEventListener('click', closeMobileSidebar);
+
+      el.newChatBtn.addEventListener('click', createNewSession);
+      el.headerNewChatBtn.addEventListener('click', createNewSession);
+      el.themeToggleBtn.addEventListener('click', toggleTheme);
+
+      el.headerApiKeyBtn.addEventListener('click', openApiKeyModal);
+      el.sidebarApiKeyBtn.addEventListener('click', openApiKeyModal);
+      el.closeApiKeyModal.addEventListener('click', closeApiKeyModal);
+      el.cancelApiKeyBtn.addEventListener('click', closeApiKeyModal);
+      el.apiKeyModal.addEventListener('click', (e) => {
+        if (e.target === el.apiKeyModal) closeApiKeyModal();
+      });
+
+      el.toggleKeyVisibility.addEventListener('click', () => {
+        const isPassword = el.apiKeyInput.type === 'password';
+        el.apiKeyInput.type = isPassword ? 'text' : 'password';
+        el.toggleKeyVisibility.innerHTML = `<i data-lucide="${isPassword ? 'eye-off' : 'eye'}" class="w-4 h-4"></i>`;
+        refreshIcons();
+      });
+
+      el.headerModelSelect.addEventListener('change', (e) => setSelectedModel(e.target.value));
+      el.sidebarModelSelect.addEventListener('change', (e) => setSelectedModel(e.target.value));
+      el.resolutionSelect.addEventListener('change', (e) => {
+        state.imageSize = e.target.value;
+      });
+      el.tabGeminiBtn.addEventListener('click', () => setModalTab('gemini'));
+      el.tabCloudflareBtn.addEventListener('click', () => setModalTab('cloudflare'));
+
+      el.clearApiKeyBtn.addEventListener('click', () => {
+        state.apiKey = '';
+        state.cfAccountId = '';
+        state.cfToken = '';
+        state.rememberKey = false;
+        safeRemoveStorage(STORAGE_KEY_API);
+        safeRemoveStorage(STORAGE_KEY_CF_ACCOUNT);
+        safeRemoveStorage(STORAGE_KEY_CF_TOKEN);
+        el.apiKeyInput.value = '';
+        el.cfAccountIdInput.value = '';
+        el.cfTokenInput.value = '';
+        el.rememberKeyCheckbox.checked = false;
+        updateApiStatusUI();
+        closeApiKeyModal();
+        showToast('Saved credentials cleared', 'info');
+      });
+
+      el.apiKeyForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        state.rememberKey = el.rememberKeyCheckbox.checked;
+
+        if (state.modalTab === 'cloudflare') {
+          const acct = el.cfAccountIdInput.value.trim();
+          const tok = el.cfTokenInput.value.trim();
+          if (!acct || !tok) {
+            el.apiKeyError.textContent = 'Please enter both your Cloudflare Account ID and Workers AI API Token.';
+            el.apiKeyError.classList.remove('hidden');
+            return;
+          }
+          state.cfAccountId = acct;
+          state.cfToken = tok;
+          if (state.rememberKey) {
+            safeSetStorage(STORAGE_KEY_CF_ACCOUNT, acct);
+            safeSetStorage(STORAGE_KEY_CF_TOKEN, tok);
+          } else {
+            safeRemoveStorage(STORAGE_KEY_CF_ACCOUNT);
+            safeRemoveStorage(STORAGE_KEY_CF_TOKEN);
+          }
+          updateApiStatusUI();
+          closeApiKeyModal();
+          showToast('Cloudflare Workers AI credentials saved', 'success');
+        } else {
+          const key = el.apiKeyInput.value.trim();
+          if (!key) {
+            el.apiKeyError.textContent = 'Please enter a valid Gemini API key.';
+            el.apiKeyError.classList.remove('hidden');
+            return;
+          }
+          state.apiKey = key;
+          if (state.rememberKey) {
+            safeSetStorage(STORAGE_KEY_API, key);
+          } else {
+            safeRemoveStorage(STORAGE_KEY_API);
+          }
+          updateApiStatusUI();
+          closeApiKeyModal();
+          showToast('Gemini API key saved', 'success');
+        }
+      });
+
+      // File attachment
+      el.attachBtn.addEventListener('click', () => el.fileInput.click());
+      el.fileInput.addEventListener('change', (e) => handleIncomingFiles(e.target.files));
+
+      // Paste image from clipboard
+      el.promptInput.addEventListener('paste', (e) => {
+        const items = e.clipboardData?.items;
+        if (!items) return;
+        const pastedFiles = [];
+        for (const item of items) {
+          if (item.kind === 'file' && item.type.startsWith('image/')) {
+            const f = item.getAsFile();
+            if (f) pastedFiles.push(f);
+          }
+        }
+        if (pastedFiles.length > 0) {
+          handleIncomingFiles(pastedFiles);
+        }
+      });
+
+      // Drag and drop on main area
+      let dragDepth = 0;
+      el.dropZone.addEventListener('dragenter', (e) => {
+        e.preventDefault();
+        if (e.dataTransfer?.types?.includes('Files')) {
+          dragDepth++;
+          el.dragOverlay.classList.remove('hidden');
+        }
+      });
+      el.dropZone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+      });
+      el.dropZone.addEventListener('dragleave', (e) => {
+        e.preventDefault();
+        dragDepth = Math.max(0, dragDepth - 1);
+        if (dragDepth === 0) el.dragOverlay.classList.add('hidden');
+      });
+      el.dropZone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dragDepth = 0;
+        el.dragOverlay.classList.add('hidden');
+        if (e.dataTransfer?.files?.length) {
+          handleIncomingFiles(e.dataTransfer.files);
+        }
+      });
+
+      // Composer controls
+      el.aspectRatioSelect.addEventListener('change', (e) => {
+        state.aspectRatio = e.target.value;
+      });
+
+      el.modalityToggleBtn.addEventListener('click', () => {
+        state.imageOnly = !state.imageOnly;
+        el.modalityToggleBtn.innerHTML = `
+          <i data-lucide="${state.imageOnly ? 'image' : 'message-square-text'}" class="w-3.5 h-3.5 ${state.imageOnly ? 'text-brand-600 dark:text-brand-400' : 'text-slate-500 dark:text-zinc-400'}"></i>
+          <span>${state.imageOnly ? 'Image Only' : 'Image + Text'}</span>
+        `;
+        refreshIcons();
+      });
+
+      el.promptInput.addEventListener('input', autoResizeTextarea);
+      el.promptInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          handleSend();
+        }
+      });
+
+      el.sendBtn.addEventListener('click', handleSend);
+      el.stopBtn.addEventListener('click', () => {
+        if (state.abortController) {
+          state.abortController.abort();
+        }
+      });
+
+      // Lightbox controls
+      el.closeLightboxBtn.addEventListener('click', closeLightbox);
+      el.lightboxBackdrop.addEventListener('click', (e) => {
+        if (e.target === el.lightboxBackdrop) closeLightbox();
+      });
+      el.lightboxDownloadBtn.addEventListener('click', () => {
+        if (state.lightboxTarget) {
+          downloadOriginalImage(state.lightboxTarget.base64, state.lightboxTarget.mimeType, state.lightboxTarget.prompt || 'gemini-image');
+        }
+      });
+      el.lightboxEditBtn.addEventListener('click', () => {
+        if (state.lightboxTarget) {
+          attachImageObjectForEditing(state.lightboxTarget);
+          closeLightbox();
+        }
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          if (!el.lightboxModal.classList.contains('hidden')) closeLightbox();
+          else if (!el.apiKeyModal.classList.contains('hidden')) closeApiKeyModal();
+        }
+      });
+
+      // ============================================================
+      // Init
+      // ============================================================
+      function init() {
+        initTheme();
+        const savedModel = safeGetStorage(STORAGE_KEY_MODEL);
+        if (savedModel && MODELS.some(m => m.id === savedModel)) {
+          state.selectedModelId = savedModel;
+        }
+        const savedKey = safeGetStorage(STORAGE_KEY_API);
+        const savedCfAcct = safeGetStorage(STORAGE_KEY_CF_ACCOUNT);
+        const savedCfTok = safeGetStorage(STORAGE_KEY_CF_TOKEN);
+        if (savedKey) {
+          state.apiKey = savedKey;
+          state.rememberKey = true;
+        }
+        if (savedCfAcct && savedCfTok) {
+          state.cfAccountId = savedCfAcct;
+          state.cfToken = savedCfTok;
+          state.rememberKey = true;
+        }
+        populateModelSelects();
+        syncModelUI();
+        createNewSession();
+        refreshIcons();
+      }
+
+      init();
+    })();
+  </script>
+</body>
+</html>
